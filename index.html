@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trieste Weather</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:       #0d0d0f;
+    --surface:  #161619;
+    --card:     #1e1e24;
+    --border:   #2a2a35;
+    --text:     #e8e8ee;
+    --muted:    #6b6b7e;
+    --accent:   #4f9cf9;
+    --green:    #3ecf8e;
+    --yellow:   #f5c518;
+    --orange:   #f97316;
+    --red:      #ef4444;
+    --purple:   #a855f7;
+    --teal:     #14b8a6;
+    --sky:      #38bdf8;
+    --bora:     #7dd3fc;  /* ice blue for Bora */
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; min-height: 100vh; }
+
+  /* ── BORA BANNER ── */
+  #bora-banner {
+    display: none;
+    width: 100%;
+    text-align: center;
+    padding: 14px 0;
+    font-size: 1.4rem;
+    font-weight: 900;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    background: #0c2a40;
+    color: var(--bora);
+    border-bottom: 3px solid var(--bora);
+    animation: pulse-banner 2s ease-in-out infinite;
+  }
+  #bora-banner.active { display: block; }
+  @keyframes pulse-banner { 0%,100%{opacity:1} 50%{opacity:.65} }
+
+  /* ── HEADER ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  header h1 { font-size: 1.3rem; font-weight: 700; }
+  header h1 span { color: var(--accent); }
+  header .subtitle { font-size: 0.75rem; color: var(--muted); }
+  #last-updated { font-size: 0.78rem; color: var(--muted); }
+  #back-btn {
+    background: transparent; color: var(--muted); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 14px; font-size: 0.82rem;
+    cursor: pointer; font-weight: 600; text-decoration: none;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  #back-btn:hover { color: #fbbf24; border-color: #fbbf24; }
+  #refresh-btn {
+    background: var(--accent); color: #fff; border: none;
+    border-radius: 8px; padding: 7px 14px; font-size: 0.82rem;
+    cursor: pointer; font-weight: 600;
+  }
+  #refresh-btn:hover { opacity: 0.85; }
+
+  /* ── LAYOUT ── */
+  .container { max-width: 960px; margin: 0 auto; padding: 16px; }
+
+  /* ── STAT GRID ── */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .stat-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 12px;
+    text-align: center;
+    position: relative;
+  }
+  .stat-card .label  { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 5px; }
+  .stat-card .value  { font-size: 2rem; font-weight: 800; line-height: 1.1; }
+  .stat-card .unit   { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
+  .stat-card .sub    { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+  .stat-card.temp    .value { color: var(--orange); }
+  .stat-card.hum     .value { color: var(--accent); }
+  .stat-card.wind    .value { color: var(--bora); }
+  .stat-card.rain    .value { color: var(--green); }
+  .stat-card.uv      .value { color: var(--yellow); }
+  .stat-card.sea     .value { color: var(--teal); }
+  .stat-card.air     .value { color: var(--purple); }
+  .stat-card.press   .value { color: var(--sky); }
+  .stat-card.bora-active { border-color: var(--bora); box-shadow: 0 0 12px #7dd3fc44; }
+
+  /* ── WIND ROSE (compass) ── */
+  .wind-arrow-wrap { display: flex; justify-content: center; align-items: center; margin: 4px 0 2px; height: 44px; }
+  .wind-arrow-wrap svg { overflow: visible; }
+
+  /* ── TABS ── */
+  .tabs {
+    display: flex; gap: 4px; margin-bottom: 12px;
+    background: var(--surface); border-radius: 10px; padding: 4px;
+    width: fit-content;
+  }
+  .tab-btn {
+    background: none; border: none; color: var(--muted);
+    padding: 7px 14px; border-radius: 7px; cursor: pointer;
+    font-size: 0.85rem; font-weight: 600; transition: all 0.15s;
+  }
+  .tab-btn.active { background: var(--card); color: var(--text); }
+
+  /* ── CHARTS ── */
+  .chart-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 16px; margin-bottom: 14px;
+  }
+  .chart-card h3 { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px; }
+  .chart-card canvas { max-height: 180px; }
+
+  /* ── FORECAST ── */
+  .forecast-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 8px; margin-bottom: 14px;
+  }
+  .forecast-day {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 8px; text-align: center;
+  }
+  .forecast-day .day-name { font-size: 0.7rem; color: var(--muted); margin-bottom: 2px; font-weight: 700; text-transform: uppercase; }
+  .forecast-day .day-date { font-size: 0.62rem; color: var(--muted); margin-bottom: 6px; }
+  .forecast-day .day-desc { font-size: 0.65rem; color: var(--muted); margin: 4px 0; line-height: 1.3; }
+  .forecast-day .day-temp { font-size: 0.82rem; margin-top: 2px; }
+  .forecast-day .day-temp .hi { color: var(--orange); font-weight: 700; }
+  .forecast-day .day-temp .lo { color: var(--sky); }
+  .forecast-day .day-wind { font-size: 0.65rem; color: var(--muted); margin-top: 3px; }
+  .forecast-day .day-rain { font-size: 0.65rem; color: var(--green); margin-top: 2px; }
+  .forecast-day .sunrise-set { font-size: 0.6rem; color: var(--muted); margin-top: 4px; opacity: 0.7; }
+
+  /* ── SECTION CARD (situation etc) ── */
+  .info-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px 16px; margin-bottom: 14px;
+    font-size: 0.85rem; color: #c0c0d0; line-height: 1.6;
+  }
+  .info-card h3 { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+
+  /* ── STATS ROW ── */
+  .stats-row {
+    display: flex; flex-wrap: wrap; gap: 10px;
+    font-size: 0.76rem; color: var(--muted); margin-bottom: 24px;
+  }
+  .stats-row span {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 10px;
+  }
+  .stats-row .hi { color: var(--orange); }
+  .stats-row .lo { color: var(--sky); }
+  .stats-row .bora-c { color: var(--bora); }
+
+  /* ── AQI COLOUR ── */
+  .aqi-good       { color: #22c55e; }
+  .aqi-fair       { color: var(--yellow); }
+  .aqi-moderate   { color: var(--orange); }
+  .aqi-poor       { color: var(--red); }
+  .aqi-verypoor   { color: #9333ea; }
+
+  .loading { text-align: center; padding: 40px; color: var(--muted); }
+
+  @media (max-width: 480px) {
+    .stat-card .value { font-size: 1.7rem; }
+  }
+</style>
+</head>
+<body>
+
+<div id="bora-banner">🌬️ Bora Wind Alert — Strong NE gusts active</div>
+
+<header>
+  <div>
+    <h1>🌊 <span>Trieste</span> Weather</h1>
+    <div class="subtitle">45.6°N 13.8°E · Gulf of Trieste · Adriatic</div>
+  </div>
+  <div style="display:flex;align-items:center;gap:12px">
+    <span id="last-updated">Loading...</span>
+    <a id="back-btn" href="/">← Home</a>
+    <button id="refresh-btn" onclick="loadAll()">↻ Refresh</button>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- STAT GRID -->
+  <div class="stat-grid" id="stat-grid">
+    <div class="loading">Loading conditions...</div>
+  </div>
+
+  <!-- TABS -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('forecast')">📅 Forecast</button>
+    <button class="tab-btn" onclick="switchTab('charts')">📈 Charts</button>
+    <button class="tab-btn" onclick="switchTab('details')">🔎 Details</button>
+  </div>
+
+  <!-- FORECAST TAB -->
+  <div id="tab-forecast">
+    <div class="forecast-grid" id="forecast-grid">
+      <div class="loading">Loading forecast...</div>
+    </div>
+  </div>
+
+  <!-- CHARTS TAB -->
+  <div id="tab-charts" style="display:none">
+    <div class="tabs" style="margin-bottom:12px">
+      <button class="tab-btn active" onclick="switchRange('6h',this)">6h</button>
+      <button class="tab-btn" onclick="switchRange('24h',this)">24h</button>
+      <button class="tab-btn" onclick="switchRange('3d',this)">3d</button>
+      <button class="tab-btn" onclick="switchRange('7d',this)">7d</button>
+      <button class="tab-btn" onclick="switchRange('30d',this)">30d</button>
+      <button class="tab-btn" onclick="switchRange('1y',this)">1y</button>
+    </div>
+    <div class="chart-card">
+      <h3>🌡️ Temperature (°C)</h3>
+      <canvas id="chart-temp"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>💨 Wind (m/s)</h3>
+      <canvas id="chart-wind"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>💧 Humidity (%)</h3>
+      <canvas id="chart-hum"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>🌧️ Precipitation (mm)</h3>
+      <canvas id="chart-rain"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>🌊 Sea Surface Temperature (°C)</h3>
+      <canvas id="chart-sea"></canvas>
+    </div>
+  </div>
+
+  <!-- DETAILS TAB -->
+  <div id="tab-details" style="display:none">
+    <div class="info-card" id="detail-card">
+      <div class="loading">Loading...</div>
+    </div>
+    <div class="info-card" id="bora-explain">
+      <h3>🌬️ About the Bora</h3>
+      The <strong>Bora</strong> (Bura) is a fierce, cold katabatic wind that blasts down from the Dinaric Alps
+      onto the Gulf of Trieste, typically from the NE/ENE (30–100°). It can gust over 30 m/s (108 km/h),
+      whip up rough seas, and drop temperatures rapidly. Trieste records some of the strongest Bora events
+      in the Mediterranean. This app detects Bora conditions when wind direction is 20–100° and gusts exceed 10 m/s.
+    </div>
+  </div>
+
+  <!-- ALL-TIME STATS -->
+  <div class="stats-row" id="stats-row"></div>
+
+</div>
+
+<script>
+const BASE = window.location.pathname.replace(/\/+$/, "");
+let charts = {};
+let currentRange = '6h';
+let currentData = [];
+
+// WMO code → simple emoji icon
+function wmoEmoji(code) {
+  if (code == null) return "🌡️";
+  const c = parseInt(code);
+  if (c === 0) return "☀️";
+  if (c === 1) return "🌤️";
+  if (c === 2) return "⛅";
+  if (c === 3) return "☁️";
+  if (c <= 48) return "🌫️";
+  if (c <= 55) return "🌦️";
+  if (c <= 65) return "🌧️";
+  if (c <= 77) return "❄️";
+  if (c <= 82) return "🌦️";
+  if (c <= 86) return "🌨️";
+  return "⛈️";
+}
+
+function fmtTime(iso) {
+  if (!iso) return "--";
+  return new Date(iso).toLocaleString("en-GB", {
+    timeZone: "Europe/Rome", hour12: false,
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+  });
+}
+
+function fmtDate(iso) {
+  if (!iso) return "--";
+  const s = String(iso);
+  // could be "2026-07-08" or "2026-07-08T..."
+  const parts = s.slice(0,10).split("-");
+  return `${parts[2]}/${parts[1]}`;
+}
+
+function dayName(iso) {
+  if (!iso) return "--";
+  return new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short" });
+}
+
+function fmtTime12(iso) {
+  if (!iso) return "--";
+  return new Date(iso).toLocaleTimeString("en-GB", {
+    timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit", hour12: false
+  });
+}
+
+function compassDir(deg) {
+  if (deg == null) return "--";
+  const dirs = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+  return dirs[Math.round(deg / 22.5) % 16];
+}
+
+function aqiLabel(v) {
+  if (v == null) return { cls: "", label: "--" };
+  if (v <= 20)  return { cls: "aqi-good",     label: "Good" };
+  if (v <= 40)  return { cls: "aqi-fair",     label: "Fair" };
+  if (v <= 60)  return { cls: "aqi-moderate", label: "Moderate" };
+  if (v <= 80)  return { cls: "aqi-poor",     label: "Poor" };
+  return             { cls: "aqi-verypoor",   label: "Very Poor" };
+}
+
+function windArrowSVG(deg) {
+  if (deg == null) return "";
+  // arrow points FROM where wind is coming (meteorological convention)
+  const fromDeg = deg;
+  return `
+  <svg width="40" height="40" viewBox="-20 -20 40 40">
+    <circle r="18" fill="none" stroke="#2a2a35" stroke-width="1.5"/>
+    <text x="0" y="-10" text-anchor="middle" font-size="6" fill="#6b6b7e">N</text>
+    <g transform="rotate(${fromDeg})">
+      <polygon points="0,-14 4,6 0,2 -4,6" fill="#7dd3fc" opacity="0.9"/>
+    </g>
+  </svg>`;
+}
+
+async function loadCurrent() {
+  const r = await fetch(`${BASE}/api/current`);
+  if (!r.ok) return;
+  const d = await r.json();
+
+  // Bora banner
+  const banner = document.getElementById("bora-banner");
+  if (d.bora) banner.classList.add("active");
+  else banner.classList.remove("active");
+
+  // Last updated
+  document.getElementById("last-updated").textContent = "Updated: " + fmtTime(d.collected_at);
+
+  // AQI styling
+  const aqiInfo = aqiLabel(d.aqi);
+
+  // Stat grid
+  const boraClass = d.bora ? "wind bora-active" : "wind";
+  const boraTag   = d.bora ? " 🌬️ BORA" : "";
+  document.getElementById("stat-grid").innerHTML = `
+    <div class="stat-card temp">
+      <div class="label">Temperature</div>
+      <div class="value">${d.temp != null ? d.temp.toFixed(1) : "--"}</div>
+      <div class="unit">°C</div>
+      <div class="sub">Feels ${d.feels_like != null ? d.feels_like.toFixed(1) : "--"}°</div>
+    </div>
+    <div class="stat-card hum">
+      <div class="label">Humidity</div>
+      <div class="value">${d.humidity ?? "--"}</div>
+      <div class="unit">%</div>
+      <div class="sub">Dew ${d.dew_point != null ? d.dew_point.toFixed(1) : "--"}°</div>
+    </div>
+    <div class="stat-card ${boraClass}">
+      <div class="label">Wind${boraTag}</div>
+      <div class="wind-arrow-wrap">${windArrowSVG(d.wind_dir_10m)}</div>
+      <div class="value" style="font-size:1.5rem">${d.wind_speed_10m != null ? d.wind_speed_10m.toFixed(1) : "--"}</div>
+      <div class="unit">m/s ${compassDir(d.wind_dir_10m)}</div>
+      <div class="sub">Gust ${d.wind_gust_10m != null ? d.wind_gust_10m.toFixed(1) : "--"} m/s</div>
+    </div>
+    <div class="stat-card press">
+      <div class="label">Pressure</div>
+      <div class="value" style="font-size:1.6rem">${d.pressure_msl != null ? d.pressure_msl.toFixed(0) : "--"}</div>
+      <div class="unit">hPa</div>
+      <div class="sub">Cloud ${d.cloud_cover ?? "--"}%</div>
+    </div>
+    <div class="stat-card rain">
+      <div class="label">Precip</div>
+      <div class="value">${d.precip != null ? d.precip.toFixed(1) : "--"}</div>
+      <div class="unit">mm (last hr)</div>
+      <div class="sub">${d.weather_desc ?? "--"}</div>
+    </div>
+    <div class="stat-card uv">
+      <div class="label">UV Index</div>
+      <div class="value">${d.uv_index != null ? d.uv_index.toFixed(0) : "--"}</div>
+      <div class="unit">${d.is_day ? "☀️ daytime" : "🌙 night"}</div>
+    </div>
+    ${d.sea_temp != null ? `
+    <div class="stat-card sea">
+      <div class="label">Sea Temp</div>
+      <div class="value">${d.sea_temp.toFixed(1)}</div>
+      <div class="unit">°C · Adriatic</div>
+      ${d.wave_height != null ? `<div class="sub">Waves ${d.wave_height.toFixed(1)}m</div>` : ""}
+    </div>` : ""}
+    ${d.aqi != null ? `
+    <div class="stat-card air">
+      <div class="label">Air Quality</div>
+      <div class="value ${aqiInfo.cls}">${d.aqi}</div>
+      <div class="unit ${aqiInfo.cls}">${aqiInfo.label}</div>
+      <div class="sub">PM₁₀ ${d.pm10 != null ? d.pm10.toFixed(0) : "--"} · PM₂.₅ ${d.pm25 != null ? d.pm25.toFixed(0) : "--"}</div>
+    </div>` : ""}
+  `;
+
+  // Fill details tab
+  document.getElementById("detail-card").innerHTML = `
+    <h3>📊 Current Detail</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;font-size:0.82rem">
+      <div>🌡️ Temperature: <b>${d.temp != null ? d.temp.toFixed(1) : "--"}°C</b></div>
+      <div>🤔 Feels like: <b>${d.feels_like != null ? d.feels_like.toFixed(1) : "--"}°C</b></div>
+      <div>💧 Humidity: <b>${d.humidity ?? "--"}%</b></div>
+      <div>🌡️ Dew point: <b>${d.dew_point != null ? d.dew_point.toFixed(1) : "--"}°C</b></div>
+      <div>💨 Wind 10m: <b>${d.wind_speed_10m != null ? d.wind_speed_10m.toFixed(1) : "--"} m/s ${compassDir(d.wind_dir_10m)}</b></div>
+      <div>💨 Wind 80m: <b>${d.wind_speed_80m != null ? d.wind_speed_80m.toFixed(1) : "--"} m/s</b></div>
+      <div>⚡ Gust: <b>${d.wind_gust_10m != null ? d.wind_gust_10m.toFixed(1) : "--"} m/s</b></div>
+      <div>🧭 Direction: <b>${d.wind_dir_10m ?? "--"}° (${compassDir(d.wind_dir_10m)})</b></div>
+      <div>📉 Pressure: <b>${d.pressure_msl != null ? d.pressure_msl.toFixed(1) : "--"} hPa</b></div>
+      <div>☁️ Cloud cover: <b>${d.cloud_cover ?? "--"}%</b></div>
+      <div>🌧️ Precip: <b>${d.precip != null ? d.precip.toFixed(1) : "--"} mm</b></div>
+      <div>❄️ Snowfall: <b>${d.snowfall != null ? d.snowfall.toFixed(1) : "--"} cm</b></div>
+      ${d.sea_temp != null ? `<div>🌊 Sea temp: <b>${d.sea_temp.toFixed(1)}°C</b></div>` : ""}
+      ${d.wave_height != null ? `<div>🌊 Waves: <b>${d.wave_height.toFixed(1)}m / ${d.wave_period != null ? d.wave_period.toFixed(0) : "--"}s</b></div>` : ""}
+      ${d.aqi != null ? `<div>🌿 EU AQI: <b>${d.aqi} (${aqiLabel(d.aqi).label})</b></div>` : ""}
+      ${d.pm10 != null ? `<div>💨 PM₁₀/₂.₅: <b>${d.pm10.toFixed(0)} / ${d.pm25 != null ? d.pm25.toFixed(0) : "--"} µg/m³</b></div>` : ""}
+      <div>🌬️ Bora: <b style="color:${d.bora ? "var(--bora)" : "var(--muted)"}">${d.bora ? "⚠️ YES" : "No"}</b></div>
+    </div>
+  `;
+}
+
+async function loadForecast() {
+  const r = await fetch(`${BASE}/api/forecast`);
+  if (!r.ok) return;
+  const days = await r.json();
+  const grid = document.getElementById("forecast-grid");
+  if (!days.length) { grid.innerHTML = "<div class='loading'>No forecast yet — check back after first collection</div>"; return; }
+
+  grid.innerHTML = days.map(d => `
+    <div class="forecast-day">
+      <div class="day-name">${dayName(d.forecast_date)}</div>
+      <div class="day-date">${fmtDate(d.forecast_date)}</div>
+      <div style="font-size:1.6rem">${wmoEmoji(d.weather_code)}</div>
+      <div class="day-desc">${d.weather_desc ?? ""}</div>
+      <div class="day-temp"><span class="hi">${d.temp_max != null ? d.temp_max.toFixed(0) : "--"}°</span> / <span class="lo">${d.temp_min != null ? d.temp_min.toFixed(0) : "--"}°</span></div>
+      <div class="day-wind">💨 ${d.wind_speed_max != null ? d.wind_speed_max.toFixed(1) : "--"} m/s · Gust ${d.wind_gust_max != null ? d.wind_gust_max.toFixed(0) : "--"}</div>
+      <div class="day-rain">🌧️ ${d.precip_sum != null ? d.precip_sum.toFixed(1) : "--"}mm · ${d.precip_prob_max ?? "--"}%</div>
+      <div class="day-wind">UV ${d.uv_index_max ?? "--"}</div>
+      ${d.sunrise ? `<div class="sunrise-set">🌅 ${fmtTime12(d.sunrise)} 🌇 ${fmtTime12(d.sunset)}</div>` : ""}
+    </div>
+  `).join("");
+}
+
+async function loadHistory(range) {
+  let data, daily = false;
+  if (range === '30d') {
+    const r = await fetch(`${BASE}/api/history/daily/30`);
+    if (!r.ok) return; data = await r.json(); daily = true;
+  } else if (range === '1y') {
+    const r = await fetch(`${BASE}/api/history/daily/365`);
+    if (!r.ok) return; data = await r.json(); daily = true;
+  } else {
+    const hours = { '6h': 6, '24h': 24, '3d': 72, '7d': 168 }[range] || 6;
+    const r = await fetch(`${BASE}/api/history/${hours}`);
+    if (!r.ok) return; data = await r.json();
+  }
+  currentData = data;
+  renderCharts(data, daily);
+}
+
+function renderCharts(data, daily=false) {
+  const labels  = data.map(d => daily ? (d.day || "").slice(5) : fmtTime(d.collected_at));
+  const hums    = data.map(d => d.humidity);
+  const rains   = data.map(d => daily ? d.precip_max : d.precip);
+  const seaTemps= data.map(d => daily ? d.sea_temp_avg : d.sea_temp);
+  const noPts   = data.length > 50;
+
+  function baseOpts(legendOn=false) {
+    return {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { display: legendOn, labels: { color: "#e8e8ee", font: { size: 11 }, boxWidth: 14 } } },
+      scales: {
+        x: { ticks: { color: "#6b6b7e", maxTicksLimit: 6, font: { size: 10 } }, grid: { color: "#2a2a35" } },
+        y: { ticks: { color: "#6b6b7e", font: { size: 11 } }, grid: { color: "#2a2a35" } }
+      }
+    };
+  }
+
+  function mkDs(label, color, vals, fill=false) {
+    return { label, data: vals, borderColor: color, backgroundColor: color+"22",
+             borderWidth: 2, pointRadius: noPts ? 0 : 3, fill, tension: 0.3 };
+  }
+
+  function rebuild(id, cfg) {
+    const canvas = document.getElementById(id);
+    if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+    if (canvas) charts[id] = new Chart(canvas, cfg);
+  }
+
+  // Temperature — max+min when daily, single line when hourly
+  if (daily) {
+    rebuild("chart-temp", {
+      type: "line",
+      data: { labels, datasets: [
+        mkDs("Max °C", "#f97316", data.map(d => d.temp_max)),
+        mkDs("Min °C", "#38bdf8", data.map(d => d.temp_min)),
+      ]},
+      options: baseOpts(true)
+    });
+  } else {
+    rebuild("chart-temp", {
+      type: "line",
+      data: { labels, datasets: [ mkDs("Temp °C", "#f97316", data.map(d => d.temp), true) ] },
+      options: baseOpts(false)
+    });
+  }
+
+  // Wind — speed + gust (two lines always)
+  const windSpeed = daily ? data.map(d => d.wind_gust_max) : data.map(d => d.wind_speed_10m);
+  const windGust  = daily ? null : data.map(d => d.wind_gust_10m);
+  if (daily) {
+    rebuild("chart-wind", {
+      type: "line",
+      data: { labels, datasets: [ mkDs("Max Gust m/s", "#7dd3fc", windSpeed) ] },
+      options: baseOpts(false)
+    });
+  } else {
+    rebuild("chart-wind", {
+      type: "line",
+      data: { labels, datasets: [
+        mkDs("Speed m/s", "#7dd3fc", windSpeed),
+        mkDs("Gust m/s",  "#f97316", windGust),
+      ]},
+      options: baseOpts(true)
+    });
+  }
+
+  // Humidity
+  rebuild("chart-hum", {
+    type: "line",
+    data: { labels, datasets: [ mkDs("Humidity %", "#4f9cf9", hums, true) ] },
+    options: baseOpts(false)
+  });
+
+  // Precipitation
+  rebuild("chart-rain", {
+    type: "bar",
+    data: { labels, datasets: [{
+      label: "Precip mm", data: rains,
+      backgroundColor: "#3ecf8e66", borderColor: "#3ecf8e", borderWidth: 1
+    }]},
+    options: { ...baseOpts(false), plugins: { legend: { display: false } } }
+  });
+
+  // Sea temperature
+  if (seaTemps.some(v => v != null)) {
+    rebuild("chart-sea", {
+      type: "line",
+      data: { labels, datasets: [ mkDs("Sea °C", "#14b8a6", seaTemps, true) ] },
+      options: baseOpts(false)
+    });
+  }
+}
+
+async function loadStats() {
+  const r = await fetch(`${BASE}/api/stats`);
+  if (!r.ok) return;
+  const s = await r.json();
+  const el = document.getElementById("stats-row");
+  if (!s.total_readings) { el.innerHTML = ""; return; }
+  el.innerHTML = `
+    <span>📊 ${s.total_readings} readings since ${fmtTime(s.since)}</span>
+    <span>🌡️ All-time: <span class="hi">${s.max_temp}°C</span> / <span class="lo">${s.min_temp}°C</span></span>
+    <span>💧 Humidity: ${s.min_humidity}–${s.max_humidity}%</span>
+    ${s.max_gust ? `<span>💨 Max gust recorded: <span class="bora-c">${s.max_gust} m/s</span></span>` : ""}
+    ${s.bora_events > 0 ? `<span>🌬️ Bora events recorded: <span class="bora-c">${s.bora_events}</span></span>` : ""}
+    ${s.max_sea_temp ? `<span>🌊 Sea temp: <span class="hi">${s.max_sea_temp}°C</span> / <span class="lo">${s.min_sea_temp}°C</span></span>` : ""}
+  `;
+}
+
+function switchTab(name) {
+  ["forecast","charts","details"].forEach(t => {
+    document.getElementById(`tab-${t}`).style.display = t === name ? "block" : "none";
+  });
+  document.querySelectorAll(".tabs .tab-btn").forEach((btn, i) => {
+    btn.classList.toggle("active", ["forecast","charts","details"][i] === name);
+  });
+  if (name === "charts") loadHistory(currentRange);
+  if (name === "forecast") loadForecast();
+}
+
+function switchRange(range, btn) {
+  currentRange = range;
+  document.querySelectorAll("#tab-charts .tabs .tab-btn").forEach(b => b.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+  loadHistory(range);
+}
+
+async function loadAll() {
+  await Promise.all([ loadCurrent(), loadForecast(), loadStats() ]);
+}
+
+setInterval(loadAll, 5 * 60 * 1000);
+loadAll();
+</script>
+</body>
+</html>
